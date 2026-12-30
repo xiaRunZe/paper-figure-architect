@@ -2,33 +2,73 @@
 
 **从 0 到出版级 AI/ML 论文配图** —— 面向 **ICML / NeurIPS / ICLR / ACL / CVPR** 的 AI Agent Skill 与开源矢量绘图工具包。
 
-一套 Python 代码即可同时输出 **Editorial 出版矢量风** 与 **Sketch 手绘学术风**，生成 **300 DPI PNG + 嵌入 TrueType 字体的可编辑矢量 PDF**（无 Type 3 位图字体、离线可用、零付费软件依赖），并内置 **15 点自动化 + 高清放大视觉自检流程**。
+[Skill 入口](SKILL.md) · [构图与视觉设计](references/design-system.md) · [验收清单](references/visual-audit-checklist.md) · [论文配图索引](references/paper-figures.md) · [主图生成脚本](examples/frameworks.py)
 
----
+示例用 Python 绘制，直接导出嵌入 TrueType 字体的矢量 PDF 和 360 DPI PNG。模型、箭头、曲线和天文插图都由代码生成，无需联网获取素材。
 
-## 样例效果展示
+## 方法主图
 
-仓库内置 3 个经典 AI/ML 方法示例脚本，全部由 `scripts/figure_primitives.py` 统一 API 渲染并通过 `check_figure_health.py` 自动质检：
+三张主图按论文双栏通栏宽 6.8 英寸设计。矩阵纹理、样例概率和预测结果用于讲解方法，不代表模型实测。
 
-### 1. LoRA（ICLR 2022）— 双风格同构对比（`prussian_terra`）
+### LoRA · 从适配层训练到推理部署
 
-**Editorial 出版矢量风**（Roboto + 3 层柔光高亮，适合理论/系统/数学密集型论文）：
+输入先经过嵌入层和重复的 Transformer 块。图中选择给 Q、V 投影分别添加低秩旁路，K 和输出投影保持冻结。左下展示其中一个投影，红色虚线表示只更新 A、B。右下将缩放后的 BA 加到冻结权重上，推理时只需一次投影。
+
+![LoRA 训练、投影放大和权重合并](assets/lora_framework.png)
+
+### Transformer · 编码器、解码器与因果掩码
+
+从底部向上读。编码器处理英语输入，解码器读入右移后的德语序列。交叉注意力从编码器取得键和值。右侧展开解码器的掩码自注意力，逐步展示投影、缩放点积、掩码、Softmax、值加权和多头拼接。这张图采用原版的残差相加后归一化结构。
+
+![Transformer 英德翻译与掩码注意力](assets/transformer_framework.png)
+
+### DPO · 一次偏好训练更新
+
+上半图从左向右，下半图从右向左。对于同一个天文问题，两个模型都为两条回答打分。取 β = 1，偏好回答的概率比为 2，另一条为 0.5，奖励差为 ln 4。由此得到偏好概率 0.80 和单个样本的损失约 0.223。紫色虚线只返回可训练策略。
+
+![DPO 从回答对到策略更新](assets/dpo_framework.png)
+
+## 论文配图索引
+
+[查看 25 个构图案例与原文链接](references/paper-figures.md)。每项标出作者、会议、图号、页码和值得借鉴的表达方式。第三方原图请通过链接查看。
+
+## 局部机制与补充样图
+
+<details>
+<summary>展开查看 5 张局部图</summary>
+
+
+### 1. LoRA · 一条冻结路径，一条低秩旁路
+
+同一个输入分成两路。上路经过冻结权重，下路先降维再升维，缩放后与上路相加。图中用 8 维输入和 2 维瓶颈示意。
+
+**Editorial** 使用立体矩阵和实心箭头。
 
 ![LoRA Editorial](assets/lora_editorial.png)
 
-**Sketch 手绘学术风**（Comic Neue + 双笔触有机线条 + 45° 低透明斜线影线，适合 Concept Teaser / 多模态论文）：
+**Sketch** 使用手写体、斜线纹理和开放箭头。
 
 ![LoRA Sketch](assets/lora_sketch.png)
 
-### 2. Transformer Decoder Block（NeurIPS 2017）— `editorial` + `indigo_ochre`
+### 2. Transformer · 现代解码器层与单头算例
 
-![Transformer Editorial](assets/transformer_editorial_indigo.png)
+第一张展示采用 RMSNorm 和 SwiGLU 的现代解码器层，省略 Q、K、V 投影细节。三种颜色对应三个注意力头，顶部两条连线表示残差连接。
 
-### 3. DPO（NeurIPS 2023）— `sketch` + `teal_violet`（双流 + 顶部零交叉梯度总线）
+![Transformer decoder layer](assets/transformer_editorial_indigo.png)
+
+第二张展开一个因果注意力头。读到 “sings” 时，只能看到前四个词。右侧用左图第四行的权重加权求和，其中 “bird” 的权重最大。数值为教学示例。
+
+![Causal attention worked example](assets/transformer_attention_editorial.png)
+
+### 3. DPO · 同一个问题下的两条回答
+
+以天文问答为例，两条回答共用同一个提示。右图以零为基准，展示偏好回答与被拒回答的隐式奖励之差 Δr。条形长度仅作示意，实际训练中 Δr 也可能为负。
 
 ![DPO Sketch](assets/dpo_sketch_teal.png)
 
-### 4. 12 套精选科研/出版配色色卡（`assets/palette_gallery.png`）
+</details>
+
+## 配色色卡
 
 借鉴自 **Nature NPG、Okabe-Ito（色盲友好）、Paul Tol SRON、莫兰迪色系、Anthropic / Claude、Google DeepMind、Nord** 等经典学术与设计规范：
 
@@ -36,42 +76,10 @@
 
 ---
 
-## 核心特性
+## 两种绘图方式
 
-- **一套代码，两种旗舰风格**：使用统一的模式自适应接口 `fp.box` / `fp.highlight_box` / `fp.arrow` / `fp.ortho_arrow`，仅切换 `mode="editorial" | "sketch"` 即可保持构图、箭头曲率方向（`rad > 0` 统一向左弯）完全一致。
-- **反“AI 味” / 反 SaaS 仪表盘设计准则**：
-  - 开放式分栏画布（无伪网页顶部标题栏、无编号卡片、无胶囊标签堆砌）；
-  - 严格三档字号规范 `fp.TYPO`（`12.2 / 10.8 / 9.2 pt`，矩阵边角小标注 `8.8 pt`）；
-  - 禁止未定义的内部希腊字母简写，短公式统一配 `draw_equation_spec_card` 双栏信息条避免左右空旷；
-  - 优雅对称的低秩沙漏与梯形比例（`taper_ratio = 0.34–0.42`，告别扁平大饼梯形）。
-- **丰富的语义化 ML 结构图元**（告别空框和重复色块）：
-  - `draw_lowrank_hourglass` / `draw_trapezoid_block`（对称优雅的低秩/自编码器沙漏与 20–26° 倒角梯形）
-  - `draw_matrix_heatmap`（连续权重/特征热图 + 可选活跃行高亮）
-  - `draw_index_table`（整数查表矩阵 + 列高亮）
-  - `draw_signed_bar_table`（带零基线的正负权重条矩阵）
-  - `draw_gram_matrix` / `draw_cholesky_triangle`（对称 Gram / 下三角因果掩码与 Cholesky 求解）
-  - `draw_equation_spec_card`（通栏双栏公式 + 指标/复杂度卡）
-  - `draw_segmented_token_bar`（支持按权重比例分段的连续序列条）
-  - `draw_color_legend`、`draw_vit_glyph`、`draw_vertical_bottleneck`、`draw_horizontal_bottleneck`、`draw_bar_spectrum`、`draw_energy_gauge`
-- **12 套精选科研/出版级配色**（支持 `fp.list_palettes()` 查看，含色盲友好 `okabe_ito` 与黑白打印友好 `monochrome_accent`）。
-- **跨平台自动健康检查**（`scripts/check_figure_health.py`）：
-  - 捕获所有缺字告警（豆腐块 `□`）、字体回退、mathtext `ParseFatalException`；
-  - 无需安装 poppler/`pdffonts`，内置**纯 Python PDF 字体扫描器**（Windows / macOS / Linux 均可检测 Type 3 字体与嵌入字体列表）；
-  - 自动切分 2×2 重叠高清四象限放大图（`zoom_tl/tr/bl/br.png`）供视觉自检。
-- **离线内置字体**：打包 `Roboto`（Apache 2.0）和 `Comic Neue`（SIL OFL 1.1），跨平台渲染完全一致。
-
----
-
-## 六阶段强制工作流
-
-1. **内容压缩与叙事锁定**：选定 5 类原型之一，提炼 4–6 个原子模块，删除长句与未定义简写。
-2. **风格与配色选择**：选 `editorial` 或 `sketch`，搭配 4 套印刷级配色之一。
-3. **反 AI 空间蓝图**：开放式分栏、流向一致的梯形/瓶颈、不同数据结构使用不同视觉编码、零交叉外围总线。
-4. **可执行矢量渲染**：调用 `figure_primitives.py` 导出 300 DPI PNG 与 TrueType 嵌入 PDF。
-5. **自动化 + 高清放大视觉自检**：运行 `check_figure_health.py`，对照 [15 点审查清单](references/visual-audit-checklist.md) 逐项检查全图与四象限放大图。
-6. **批量修复并复验**：全部通过 15/15 后再交付或嵌入 LaTeX。
-
----
+- **示例脚本**使用 [vector_figure.py](scripts/vector_figure.py) 通过 ReportLab 绘制 PDF，再用 PDFium 渲染同版 PNG。画布以左上角为原点，宽 1000 单位，成图宽 6.8 英寸。17 单位的字号对应约 8.3 pt。字体来自仓库的 Roboto、Comic Neue 和 Matplotlib 附带的 STIX。绘制时遇到缺字会直接报错。
+- **通用图元库**保留 [figure_primitives.py](scripts/figure_primitives.py) 的 Matplotlib 接口。可继续使用矩阵、瓶颈、序列条等组件，以及原有的配色预设。
 
 ## 安装与使用
 
@@ -85,32 +93,41 @@ git clone https://github.com/xiaRunZe/paper-figure-architect.git ~/.gemini/confi
 git clone https://github.com/xiaRunZe/paper-figure-architect.git ~/.claude/skills/paper-figure-architect
 ```
 
-### 独立运行 Python 示例
+### 复现和检查
+
+在仓库根目录运行。推荐使用独立 Python 环境。
 
 ```bash
-git clone https://github.com/xiaRunZe/paper-figure-architect.git
-cd paper-figure-architect
-pip install -r requirements.txt
-
-# 1. LoRA 双风格对比
-python examples/classic_lora.py --mode both --palette prussian_terra
-
-# 2. Transformer Decoder Block
-python examples/classic_transformer.py --mode editorial --palette indigo_ochre
-
-# 3. DPO 双流偏好优化
-python examples/classic_dpo.py --mode sketch --palette teal_violet
-
-# 运行自动化健康检查 + 生成 2×2 高清放大图
+python -m pip install -r requirements.txt
+python examples/frameworks.py --out-dir scratch/review
 python scripts/check_figure_health.py \
-  --script examples/classic_lora.py \
-  --script-args --mode editorial \
-  --png assets/lora_editorial.png \
-  --pdf examples/out/lora_editorial.pdf \
-  --zoom-dir examples/out/zoom_lora
+  --png scratch/review/lora_framework.png \
+  --pdf scratch/review/lora_framework.pdf \
+  --width-in 6.8 --min-font-pt 8
 ```
 
----
+指定 `--method lora`、`--method transformer` 或 `--method dpo` 可单独生成一张主图。显式传入 `--out-dir` 只写该目录。省略时，主图会写到 `examples/out/` 并刷新 `assets/`。
+
+如需刷新补充样图，运行以下命令。这三个脚本接受 `--mode editorial|sketch|both` 和 `--palette 配色名`，会更新同名示例。Transformer 还支持 `--view block|attention|both`。
+
+```bash
+python examples/classic_lora.py
+python examples/classic_transformer.py
+python examples/classic_dpo.py
+```
+
+运行 `python -m unittest discover -s tests` 检查主图能否独立渲染、纸面字号是否随排版宽度变化，以及指定输出目录后是否保持仓库预览不变。
+
+## 代码导航
+
+| 修改目标 | 入口 |
+|---|---|
+| 主图选择与输出 | [frameworks.py](examples/frameworks.py) |
+| 主图构图与算例 | [LoRA](examples/framework_lora.py) · [Transformer](examples/framework_transformer.py) · [DPO](examples/framework_dpo.py) |
+| 矩阵、残差、投影、前馈网络 | [diagram_parts.py](scripts/diagram_parts.py) |
+| 天文问答插图 | [astronomy.py](scripts/astronomy.py) |
+| 字体、连线、公式、导出 | [vector_figure.py](scripts/vector_figure.py) |
+| 图像和纸面字号检查 | [check_figure_health.py](scripts/check_figure_health.py) |
 
 ## 内置 12 套精选科研/出版配色
 
@@ -130,34 +147,6 @@ python scripts/check_figure_health.py \
 | `monochrome_accent` | 瑞士极简印刷 | 黑白打印安全 | `#2F3640` | `#C84B31` | `#4B6B7C` | `#F2F3F5` |
 
 可通过 `python examples/palette_gallery.py` 重新生成色卡总览图。
-
----
-
-## 目录结构
-
-```text
-paper-figure-architect/
-├── SKILL.md                           # Agent Skill 主指令（六阶段工作流）
-├── README.md                          # 中文说明与样例展示
-├── LICENSE                            # MIT 开源协议
-├── requirements.txt                   # matplotlib, numpy, Pillow
-├── assets/                            # 样例预览图（LoRA / Transformer / DPO）
-├── examples/
-│   ├── classic_lora.py                # LoRA 双风格示例
-│   ├── classic_transformer.py         # Transformer Block 示例
-│   └── classic_dpo.py                 # DPO 双流偏好优化示例
-├── references/
-│   ├── design-system.md               # 黄金八原则、配色表、五类原型与红线
-│   ├── visual-audit-checklist.md      # 15 点强制视觉自检清单
-│   └── happy-figure-prompts.md        # 可选：AI 生图双阶段提示词模板
-├── resources/fonts/
-│   ├── Roboto-{Regular,Medium,Bold}.ttf
-│   ├── ComicNeue-{Regular,Bold}.ttf
-│   └── FONTS_LICENSE.txt              # Roboto (Apache 2.0) / Comic Neue (SIL OFL 1.1)
-└── scripts/
-    ├── figure_primitives.py           # 统一双风格矢量绘图原语库
-    └── check_figure_health.py         # 跨平台字体/缺字/分辨率自动检查与放大切片
-```
 
 ---
 

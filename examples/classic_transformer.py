@@ -1,201 +1,361 @@
 #!/usr/bin/env python3
-"""Classic ML Showcase 2: Transformer Decoder Block (Vaswani et al., NeurIPS 2017).
+"""Modern pre-norm decoder layer and a worked example of one causal attention head."""
 
-Demonstrates `editorial` mode with the `indigo_ochre` palette:
-  - (a) Causal Multi-Head Self-Attention with Q/K/V projections & masked score matrix
-  - (b) Pre-Norm Residual Highway & SwiGLU FFN with zero-crossing outer skip rails
-
-Usage:
-  python examples/classic_transformer.py [--mode editorial|sketch] [--palette indigo_ochre]
-"""
 import argparse
-import shutil
 import sys
+from math import isclose, sin
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "scripts"))
-import figure_primitives as fp  # noqa: E402
-
-ASSETS_DIR = ROOT / "assets"
-PDF_DIR = ROOT / "examples" / "out"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+from figure_primitives import PALETTES  # noqa: E402
+from vector_figure import INK, SLATE, WHITE, Figure, mix  # noqa: E402
 
 
-def _save_to_assets(fig, name, bg, dpi=300):
-    ASSETS_DIR.mkdir(parents=True, exist_ok=True)
-    PDF_DIR.mkdir(parents=True, exist_ok=True)
-    png_p, pdf_p = fp.save_figure(fig, str(PDF_DIR / name), bg=bg, dpi=dpi)
-    dst_png = ASSETS_DIR / f"{name}.png"
-    shutil.copy2(png_p, dst_png)
-    print(f"Saved: {dst_png}")
-    print(f"Saved: {pdf_p}")
-    return dst_png, pdf_p
+def _decoder(fig, palette):
+    deep = INK
+    blue = "#2763BD"
+    aqua = "#028576"
+    iris = "#6746B9"
+    fire = "#D14C31"
+    ocher = "#AB520A"
+    if palette:
+        blue, aqua, iris = palette["a1"], palette["a3"], palette["a2"]
+        fire, ocher = palette["a2"], palette["a2_dark"]
+
+    def dot(x, y):
+        fig.circle(x, y, 4, deep)
+
+    def stack(cx, y, col, step=23, w=30):
+        for j in range(5):
+            for i in range(3):
+                fig.box(
+                    cx - w / 2 + i * w / 3,
+                    y + (j - 2.5) * step,
+                    w / 3 - 1.2,
+                    step - 2,
+                    mix(col, WHITE, ((3 * i + 2 * j + 1) % 7) * 0.106),
+                    1.3,
+                )
+
+    def mul(x, y):
+        fig.circle(x, y, 16, WHITE, deep, 2.8)
+        fig.circle(x, y, 4.6, deep)
+
+    def join(x, y, z):
+        fig.arrow([(x, y), (z, y)], deep, 2.6, 10)
+
+    def wlabel(x, y, ch, color):
+        fig.formula(x, y, [("W", "variable", 26, color), (ch, "italic", 17, color, 7)])
+
+    Y = 214
+    for left, right, label in [
+        (65, 502, "Causal multi-head attention"),
+        (530, 918, "SwiGLU feed-forward"),
+    ]:
+        fig.text((left + right) * 0.5, 23, label, 24, "bold", deep)
+        fig.arrow(
+            [
+                (left, Y),
+                (left, 68),
+                (left, 57, left + 6, 52, left + 15, 52),
+                (right - 15, 52),
+                (right - 4, 52, right, 56, right, 68),
+                (right, Y - 18),
+            ],
+            deep,
+            2.45,
+            12,
+        )
+        dot(left, Y)
+        fig.plus(right, Y, 16)
+        L = left + 22
+        fig.box(L, Y - 72, 42, 144, "#DAE6EF", 8)
+        fig.text(L + 21, Y, "RMSNorm", 19, "bold", deep, angle=90)
+        join(left, Y, L - 2)
+    for X, co, label in [(25, "#365E80", "x"), (973, "#254E74", "h")]:
+        stack(X, Y, co, 25, 33)
+        fig.text(X, 125, label, 29, "variable")
+    fig.line([(42, Y), (65, Y)], deep, 2.6)
+    fig.line([(518, Y), (530, Y)], deep, 2.6)
+    join(934, Y, 951)
+    # per-head masked attention times head values
+    join(129, Y, 189)
+    for j, (cy, co) in enumerate(zip([111, Y, 317], [blue, aqua, iris])):
+        if j != 1:
+            sign = 1 if j == 0 else -1
+            fig.arrow(
+                [
+                    (149, Y),
+                    (161, Y, 160, Y - sign * 15, 160, Y - sign * 31),
+                    (160, cy + sign * 13),
+                    (160, cy + sign * 2, 166, cy, 178, cy),
+                    (189, cy),
+                ],
+                co,
+                2.7,
+                10,
+            )
+        weights = [
+            [1],
+            [0.62, 0.38],
+            [0.06, 0.25, 0.69],
+            [0.48, 0.07, 0.33, 0.12],
+            [0.13, 0.12, 0.52, 0.16, 0.07],
+        ]
+        for k in range(5):
+            for i in range(5):
+                val = weights[k][(i + j) % (k + 1)]
+                x = 192 + i * 15.1
+                y = cy + (k - 2.5) * 15.1
+                color = mix("#F1F6FA", co, min(1, (val * 1.4) ** 0.71))
+                fig.box(x, y, 13.7, 13.7, color if i <= k else "#ECF1F5", 1.4)
+                if i > k:
+                    fig.line([(x + 3, y + 10.7), (x + 10.7, y + 3)], "#D3DDE6", 1.1)
+        fig.text(281, cy, "×", 23, "math", deep)
+        stack(308, cy, co, 15.1, 28)
+        ey = Y + (j - 1) * 22
+        fig.arrow([(324, cy), (358, cy, 339, ey, 374, ey)], co, 2.6, 10)
+        for r in range(5):
+            for i in range(2):
+                fig.box(
+                    377 + 18 * j + i * 8.9,
+                    Y - 55 + r * 22,
+                    7.8,
+                    20.5,
+                    mix(co, WHITE, 0.12 + ((i + 3 * r) % 5) * 0.12),
+                    1,
+                )
+    fig.text(405, 133, "Concat", 18.5, "medium", deep)
+    wlabel(458, 191, "O", deep)
+    join(430, Y, 482)
+
+    # branched gates
+    def stream(X, cy, n, h, pal, co):
+        for j in range(n):
+            t = (j - (n - 1) * 0.5) / (n - 1)
+            center = cy + h * t
+            fig.box(X - 9, center - 4.3, 19, 8.6, mix(pal, co, (1 + sin(2.8 * j + 1.3)) * 0.5), 2)
+
+    for j, cy in enumerate([125, 303]):
+        co, pal = (fire, mix(fire, WHITE, 0.6)) if not j else (ocher, mix(ocher, "#FFDD75", 0.9))
+        fig.arrow([(594, Y), (626, Y, 599, cy, 637, cy), (655, cy)], co, 2.9, 12)
+        wlabel(627, cy - 24 if not j else cy + 25, "g" if not j else "u", co)
+        stream(668, cy, 9, 90, pal, co)
+        if j == 0:
+            fig.line([(684, cy), (694, cy)], co, 2.8)
+            fig.line([(698, cy + 5), (765, cy + 5)], "#A3AEBC", 1.4)
+            fig.line([(731, cy + 24), (731, cy - 37)], "#A3AEBC", 1.4)
+            fig.line(
+                [
+                    (699, cy + 6),
+                    (711, cy + 6, 720, cy + 17, 731, cy + 5),
+                    (745, cy - 12, 751, cy - 21, 762, cy - 37),
+                ],
+                co,
+                3.5,
+            )
+            fig.text(730, cy + 39, "SiLU", 19, "bold", co)
+            fig.arrow([(769, cy), (783, cy, 789, cy + 4, 789, cy + 21), (789, Y - 20)], co, 2.7, 11)
+        else:
+            fig.arrow(
+                [(683, cy), (769, cy), (784, cy, 789, cy - 4, 789, cy - 20), (789, Y + 20)],
+                co,
+                2.7,
+                11,
+            )
+    mul(789, Y)
+    join(805, Y, 824)
+    stream(836, Y, 9, 90, mix(fire, "#FFDC97", 0.7), fire)
+    wlabel(874, Y - 24, "d", deep)
+    join(849, Y, 899)
+    # diagram labels
+    fig.formula(229, 378, [("A", "variable", 23, INK), ("i", "italic", 17, INK, 6)])
+    fig.formula(307, 378, [("V", "variable", 23, INK), ("i", "italic", 17, INK, 6)])
+
+    fig.text(858, 292, "Gated state", 18, "medium", fire)
+    return fig.save()
 
 
-def render_transformer(mode="editorial", palette="indigo_ochre"):
-    pal = fp.init_style(mode=mode, palette=palette, seed=2017)
-    T = fp.TYPO
-    W, H = 18.2, 5.45
-    fig, ax, bg = fp.make_canvas(width=W, height=H, dpi=300)
+def contrast_text(fill, dark):
+    """Pick a readable text color for each cell, including custom palettes."""
+    rgb = [int(fill[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+    linear = [v / 12.92 if v <= 0.04045 else ((v + 0.055) / 1.055) ** 2.4 for v in rgb]
+    luminance = sum(c * k for c, k in zip(linear, (0.2126, 0.7152, 0.0722)))
+    return WHITE if luminance < 0.23 else dark
 
-    fp.draw_text(ax, 0.24, 5.14, "(a) Causal Multi-Head Self-Attention",
-                 size=T["panel"], weight="bld", color=pal["ink"], ha="left")
-    fp.draw_text(ax, 9.10, 5.14, "(b) Pre-Norm Residual Highway & SwiGLU FFN",
-                 size=T["panel"], weight="bld", color=pal["ink"], ha="left")
-    ax.plot([8.82, 8.82], [0.26, 4.98], color=pal["hair"], lw=1.1, ls=(0, (4, 4)), zorder=2)
 
-    # ==========================================================================
-    # PANEL (a): CAUSAL MULTI-HEAD SELF-ATTENTION
-    # ==========================================================================
-    # Token sequence bar on left
-    fp.box(ax, 0.24, 1.30, 8.32, 3.60, fc=pal["zone"], ec=pal["hair"], lw=1.05, r=0.14, zorder=2.5)
-    fp.draw_text(ax, 4.40, 4.62, "Scaled Dot-Product Attention (Per Head)",
-                 size=T["title"], weight="bld", color=pal["ink"])
-
-    # Input tokens x_1..x_4 (vertical stack)
-    toks = [r"$x_1$", r"$x_2$", r"$x_3$", r"$x_4$"]
-    fp.box(ax, 0.48, 1.72, 1.00, 2.54, fc=pal["stone"], ec=pal["slate"], lw=1.05, r=0.10, zorder=4)
-    fp.draw_text(ax, 0.98, 4.02, "Tokens", size=T["tick"], weight="bld", color=pal["slate"])
-    for i, tk in enumerate(toks):
-        ty = 3.42 - i * 0.50
-        fp.box(ax, 0.62, ty, 0.72, 0.36, fc=pal["white"], ec=pal["hair"], lw=0.85, r=0.06, zorder=5)
-        fp.draw_text(ax, 0.98, ty + 0.18, tk, size=T["body"], weight="bld", color=pal["ink"])
-
-    # Q, K, V projections
-    qkv = [
-        (3.52, r"$Q = x W_Q$", pal["a1_soft"], pal["a1"], pal["a1_dark"]),
-        (2.68, r"$K = x W_K$", pal["a1_soft"], pal["a1"], pal["a1_dark"]),
-        (1.84, r"$V = x W_V$", pal["stone"], pal["slate"], pal["ink"]),
+def _attention(fig, palette):
+    # Illustrative causal probabilities and values, not model measurements.
+    teal = "#007666"
+    dark = "#0A3851"
+    orange = "#CD4C22"
+    pale = "#EBF0F4"
+    if palette:
+        teal, orange = palette["a1"], palette["a2"]
+    words = ["The", "small", "bird", "sings", "at", "dawn"]
+    probs = [
+        [1],
+        [0.34, 0.66],
+        [0.14, 0.47, 0.39],
+        [0.05, 0.15, 0.60, 0.20],
+        [0.07, 0.04, 0.13, 0.51, 0.25],
+        [0.04, 0.07, 0.17, 0.22, 0.32, 0.18],
     ]
-    for qy, lbl, fc, ec, tc in qkv:
-        fp.box(ax, 1.98, qy, 1.62, 0.56, fc=fc, ec=ec, lw=1.1, r=0.08, zorder=5)
-        fp.draw_text(ax, 2.79, qy + 0.28, lbl, size=T["body"], weight="bld", color=tc)
-        fp.arrow(ax, 1.50, qy + 0.28, 1.96, qy + 0.28, color=ec, lw=1.2, head=4.0)
-
-    # Causal mask + softmax attention score matrix (lower-triangular)
-    fp.ortho_arrow(ax, [(3.62, 3.80), (4.06, 3.80), (4.06, 3.44), (4.36, 3.44)], color=pal["a1"], lw=1.25)
-    fp.ortho_arrow(ax, [(3.62, 2.96), (4.06, 2.96), (4.06, 3.16), (4.36, 3.16)], color=pal["a1"], lw=1.25)
-
-    fp.box(ax, 4.38, 2.40, 2.02, 1.92, fc=pal["white"], ec=pal["a1"], lw=1.2, r=0.10, zorder=5)
-    fp.draw_text(ax, 5.39, 4.08, "Causal Mask", size=T["body"], weight="bld", color=pal["a1_dark"])
-    fp.draw_cholesky_triangle(ax, 4.83, 2.82, 1.12, n=4,
-                              accent=pal["a1"], tint=pal["a1_tint"], mid=pal["a1_mid"])
-    fp.draw_text(ax, 5.39, 2.60, r"$\mathrm{softmax}(QK^\top / \sqrt{d_k})$",
-                 size=T["tick"], weight="bld", color=pal["slate"])
-
-    # Combine masked weights with V -> Output head
-    fp.ortho_arrow(ax, [(3.62, 2.12), (6.92, 2.12), (6.92, 2.80)], color=pal["slate"], lw=1.25)
-    fp.arrow(ax, 6.42, 3.30, 6.72, 3.04, color=pal["a1"], lw=1.25, head=4.0)
-    fp.box(ax, 6.76, 2.84, 0.34, 0.34, fc=pal["a2_soft"], ec=pal["a2"], lw=1.1, r=0.17, zorder=8)
-    fp.draw_text(ax, 6.93, 3.01, r"$\times$", size=T["body"], weight="bld", color=pal["a2_dark"])
-
-    fp.arrow(ax, 7.12, 3.01, 7.42, 3.01, color=pal["a2"], lw=1.25, head=4.0)
-    fp.box(ax, 7.44, 2.40, 0.90, 1.24, fc=pal["a1_soft"], ec=pal["a1"], lw=1.15, r=0.09, zorder=5)
-    fp.draw_text(ax, 7.89, 3.32, "Head", size=T["body"], weight="bld", color=pal["a1_dark"])
-    fp.draw_bar_spectrum(ax, 7.58, 2.62, 0.62, 0.48,
-                         heights=[0.42, 0.90, 0.35, 0.78, 0.56],
-                         accent=pal["a1"], accent_mid=pal["a1_mid"])
-
-    fp.draw_equation_spec_card(
-        ax, 0.24, 0.28, 8.32, 0.74,
-        eq_text=r"$\mathrm{Attn}(Q,K,V) = \mathrm{softmax}(QK^\top / \sqrt{d_k} + M)V$",
-        spec_lines=[
-            (r"$H$ Parallel Heads", "bld", pal["a1_dark"]),
-            ("Concat + Output Proj.", "reg", pal["slate"]),
+    for i, row in enumerate(probs):
+        if len(row) != i + 1 or min(row) < 0 or not isclose(sum(row), 1):
+            raise ValueError(f"Invalid causal attention row {i + 1}: {row}")
+    weights = probs[3]
+    dominant = weights.index(max(weights))
+    x = 115
+    y = 88
+    w = 61
+    h = 53
+    highlight = y + 3.5 * h
+    accent_fill = mix(orange, WHITE, 0.9) if palette else "#FFF1E4"
+    fig.text(x + 3 * w, 24, "Keys", 24, "bold", dark)
+    for a, b in [(x, x + 3 * w - 42), (x + 3 * w + 42, x + 6 * w)]:
+        fig.line([(a, 25), (b, 25)], "#9CB3BF", 1.65)
+    fig.text(18, y + 3 * h, "Queries", 22, "bold", dark, angle=90)
+    for a, b in [(y, y + 3 * h - 57), (y + 3 * h + 57, y + 6 * h)]:
+        fig.line([(18, a), (18, b)], "#9CB3BF", 1.6)
+    fig.box(37, highlight - 28, 450, 56, accent_fill, 8, orange, 2.2)
+    for i in range(6):
+        cx = x + (i + 0.5) * w
+        cy = y + (i + 0.5) * h
+        fig.text(cx, 62, words[i], 18.8, "medium", dark)
+        fig.text(
+            x - 12,
+            cy,
+            words[i],
+            20.5,
+            "bold" if i == 3 else "medium",
+            orange if i == 3 else dark,
+            "r",
+        )
+        for j in range(6):
+            X = x + j * w
+            Y = y + i * h
+            if j > i:
+                fig.box(X + 1, Y + 1, w - 3, h - 3, pale, 4)
+                for k in range(5):
+                    u = k * 12 + 5
+                    fig.line(
+                        [
+                            (X + max(5, u - 25), Y + min(47, u + 22)),
+                            (X + min(55, u + 18), Y + max(4, u - 33)),
+                        ],
+                        "#D3DFE6",
+                        1.55,
+                    )
+            else:
+                v = probs[i][j]
+                co = mix("#ECFAF7", teal, min(1, 1.25 * v**0.72))
+                if i == 3:
+                    co = mix("#FFEFDB", orange, min(1, v**0.78 * 1.49))
+                fig.box(X + 1, Y + 1, w - 3, h - 3, co, 4)
+                fig.text(
+                    X + (w - 1) / 2,
+                    Y + (h - 1) / 2,
+                    f"{v:.2f}",
+                    18.2,
+                    "bold" if i == 3 else "medium",
+                    contrast_text(co, dark),
+                )
+    # mask annotation, only within upper triangle
+    fig.box(339, 101, 128, 34, "#F6FAFC", 5)
+    fig.text(402, 118, "Masked", 19.5, "bold", SLATE)
+    # Expand row four into a weighted sum of value vectors.
+    fig.text(752, 26, "One head at “sings”", 26, "bold", dark)
+    for s, X in [("Weight", 604), ("Value", 764)]:
+        fig.text(X, 68, s, 20, "medium", SLATE)
+    fig.arrow(
+        [
+            (489, highlight),
+            (518, highlight),
+            (535, highlight, 535, highlight - 12, 535, highlight - 18),
+            (535, 188),
+            (535, 176, 541, 172, 554, 172),
         ],
-        split_ratio=0.62, ec=pal["a1_mid"],
+        orange,
+        2.7,
+        12,
     )
+    values = [
+        [0.8, -0.55, 0.13, 0.3, -0.8, 0.7, 0.4, 0.05],
+        [-0.14, 0.8, 0.52, -0.59, -0.27, 0.8, -0.9, 0.5],
+        [0.92, 0.2, -0.95, -0.4, 0.88, -0.3, 0.59, -0.61],
+        [-0.23, 0.89, 0.29, -0.45, 0.07, 0.92, 0.52, -0.21],
+    ]
 
-    # ==========================================================================
-    # PANEL (b): PRE-NORM RESIDUAL HIGHWAY & SWIGLU FFN
-    # ==========================================================================
-    fp.box(ax, 9.10, 1.30, 8.86, 3.60, fc=pal["zone"], ec=pal["hair"], lw=1.05, r=0.14, zorder=2.5)
-    fp.draw_text(ax, 13.53, 4.62, r"Decoder Layer $\ell$  ($\times N$ Stacked Blocks)",
-                 size=T["title"], weight="bld", color=pal["ink"])
+    def vec(x, y, vs):
+        for j, val in enumerate(vs):
+            co = mix("#F1EFF6", "#4443A6" if val < 0 else teal, abs(val) ** 0.83)
+            fig.box(x + j * 22.5, y - 16, 20.9, 32, co, 2)
 
-    # Main horizontal stream y = 2.60
-    yc = 2.60
-    # Input x_l
-    fp.box(ax, 9.32, yc - 0.48, 0.78, 0.96, fc=pal["stone"], ec=pal["slate"], lw=1.1, r=0.09, zorder=4)
-    fp.draw_text(ax, 9.71, yc + 0.14, r"$x_\ell$", size=T["title"], weight="bld", color=pal["ink"])
-    fp.draw_token_bars(ax, 9.45, yc - 0.28, 0.52, 0.18, color=pal["slate"], n=4)
+    for i in range(len(weights)):
+        Y = 105 + i * 46
+        if i == dominant:
+            fig.box(557, Y - 22, 409, 44, accent_fill, 8)
+        fig.text(604, Y, f"{weights[i]:.2f}", 23, "bold", orange if i == dominant else dark)
+        fig.text(652, Y, "×", 24, "math", SLATE)
+        vec(680, Y, values[i])
+        fig.text(
+            878,
+            Y,
+            words[i],
+            20,
+            "bold" if i == dominant else "medium",
+            orange if i == dominant else dark,
+            "l",
+        )
+    fig.line([(561, 277), (960, 277)], dark, 2.2)
+    fig.text(564, 242, "+", 22, "math_bold", dark)
+    out = [sum(w * v for w, v in zip(weights, column)) for column in zip(*values)]
+    vec(680, 312, out)
+    fig.text(657, 312, "Output", 22, "bold", dark, "r")
+    fig.formula(880, 312, [("o", "variable", 29, dark), ("4", "math", 18, dark, 7)], "l")
+    # Use the same row for the formula and the weighted sum.
+    terms = [("o", "variable", 30), ("4", "math", 19, INK, 7), (" = ", "math", 25)]
+    for i, weight in enumerate(weights):
+        if i:
+            terms.append((" + ", "math", 23))
+        color = orange if i == dominant else INK
+        terms.extend(
+            [
+                (f"{weight:.2f}", "math_bold" if i == dominant else "math", 23, color),
+                ("v", "variable", 24, color),
+                (str(i + 1), "math", 17, color, 7),
+            ]
+        )
+    fig.formula(751, 382, terms)
+    return fig.save()
 
-    # Norm 1
-    fp.arrow(ax, 10.12, yc, 10.42, yc, color=pal["slate"], lw=1.35, head=4.2)
-    fp.box(ax, 10.44, yc - 0.46, 0.96, 0.92, fc=pal["stone"], ec=pal["slate"], lw=1.05, r=0.09, zorder=4)
-    fp.draw_text(ax, 10.92, yc, "RMS\nNorm", size=T["body"], weight="bld", color=pal["slate"])
 
-    # Causal MHA block
-    fp.arrow(ax, 11.42, yc, 11.70, yc, color=pal["a1"], lw=1.35, head=4.2)
-    fp.box(ax, 11.72, yc - 0.62, 1.38, 1.24, fc=pal["a1_soft"], ec=pal["a1"], lw=1.25, r=0.11, zorder=4)
-    fp.draw_text(ax, 12.41, yc + 0.28, "Causal\nMHA", size=T["body"], weight="bld", color=pal["a1_dark"])
-    fp.draw_cholesky_triangle(ax, 12.14, yc - 0.48, 0.54, n=3,
-                              accent=pal["a1"], tint=pal["a1_tint"], mid=pal["a1_mid"])
-
-    # Residual +1
-    fp.arrow(ax, 13.12, yc, 13.38, yc, color=pal["a1"], lw=1.35, head=4.0)
-    fp.draw_plus_node(ax, 13.56, yc, r=0.15, ec=pal["ink"], zorder=11)
-    # Outer top residual skip 1 (zero crossing!)
-    fp.ortho_arrow(ax, [(10.27, yc), (10.27, 3.84), (13.56, 3.84), (13.56, yc + 0.17)],
-                   color=pal["slate"], lw=1.30, zorder=9)
-    fp.draw_text(ax, 11.92, 4.02, "Residual skip", size=T["tick"], weight="bld", color=pal["muted"])
-
-    # Norm 2
-    fp.arrow(ax, 13.73, yc, 14.00, yc, color=pal["slate"], lw=1.35, head=4.2)
-    fp.box(ax, 14.02, yc - 0.46, 0.96, 0.92, fc=pal["stone"], ec=pal["slate"], lw=1.05, r=0.09, zorder=4)
-    fp.draw_text(ax, 14.50, yc, "RMS\nNorm", size=T["body"], weight="bld", color=pal["slate"])
-
-    # SwiGLU FFN (Ochre highlight!)
-    fp.arrow(ax, 15.00, yc, 15.28, yc, color=pal["a2"], lw=1.35, head=4.2)
-    fp.highlight_box(ax, 15.30, yc - 0.62, 1.44, 1.24, fc=pal["a2_soft"], ec=pal["a2"], lw=1.35, r=0.11, zorder=5)
-    fp.draw_text(ax, 16.02, yc + 0.34, "SwiGLU FFN", size=T["body"], weight="bld", color=pal["a2_dark"])
-    fp.draw_bar_spectrum(ax, 15.48, yc - 0.36, 1.08, 0.48,
-                         heights=[0.26, 0.88, 0.30, 0.95, 0.22, 0.76, 0.34, 0.90, 0.28],
-                         accent=pal["a2"], accent_mid=pal["a2_mid"])
-
-    # Residual +2
-    fp.arrow(ax, 16.76, yc, 16.96, yc, color=pal["a2"], lw=1.35, head=3.8)
-    fp.draw_plus_node(ax, 17.14, yc, r=0.15, ec=pal["ink"], zorder=11)
-    fp.ortho_arrow(ax, [(13.86, yc), (13.86, 3.84), (17.14, 3.84), (17.14, yc + 0.17)],
-                   color=pal["slate"], lw=1.30, zorder=9)
-    fp.draw_text(ax, 15.50, 4.02, "Residual skip", size=T["tick"], weight="bld", color=pal["muted"])
-
-    # Output x_{l+1}
-    fp.arrow(ax, 17.31, yc, 17.52, yc, color=pal["a1"], lw=1.35, head=3.8)
-    # Compact output token bar flush inside zone
-    fp.box(ax, 17.53, yc - 0.48, 0.30, 0.96, fc=pal["a1_soft"], ec=pal["a1"], lw=1.1, r=0.06, zorder=4)
-    fp.draw_text(ax, 17.68, yc + 0.72, r"$x_{\ell+1}$", size=T["body"], weight="bld", color=pal["a1_dark"])
-
-    # Clean bottom strip inside Panel (b)
-    fp.draw_text(ax, 13.53, 1.62,
-                 "Pre-Norm stabilizes gradients across deep stacks (N = 32-80 layers)",
-                 size=T["body"], color=pal["muted"])
-
-    # Bottom row: Color legend + Equation card
-    fp.draw_color_legend(ax, 9.10, 0.28, 3.60, 0.74, [
-        (pal["stone"], pal["slate"], "RMSNorm & Tokens"),
-        (pal["a1_soft"], pal["a1"], "Causal Attention"),
-        (pal["a2_soft"], pal["a2"], "SwiGLU FFN"),
-    ])
-    fp.draw_equation_spec_card(
-        ax, 12.96, 0.28, 5.00, 0.74,
-        eq_text=r"$\mathrm{FFN}(u) = (\mathrm{SiLU}(u W_g) \odot u W_u) W_d$",
-        spec_lines=[
-            ("Gated Sparse Width", "bld", pal["a2_dark"]),
-            ("Pre-Norm Residual", "reg", pal["slate"]),
-        ],
-        split_ratio=0.64, ec=pal["a2_mid"],
-    )
-
-    return _save_to_assets(fig, f"transformer_{mode}_{palette.split('_')[0]}", bg=bg, dpi=300)
+def render_transformer(mode="editorial", palette=None, view="block"):
+    """Render one view. The CLI generates both by default."""
+    colors = PALETTES[palette] if palette else None
+    suffix = palette.split("_")[0] if palette else "indigo"
+    if view == "block":
+        return _decoder(Figure(f"transformer_{mode}_{suffix}", 399, mode), colors)
+    if view == "attention":
+        name = f"transformer_attention_{mode}"
+        if palette:
+            name += f"_{suffix}"
+        return _attention(Figure(name, 421, mode), colors)
+    raise ValueError(f"Invalid view: {view}")
 
 
 def main():
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["editorial", "sketch"], default="editorial")
-    ap.add_argument("--palette", default="indigo_ochre")
-    args = ap.parse_args()
-    render_transformer(mode=args.mode, palette=args.palette)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--mode", choices=["editorial", "sketch", "both"], default="editorial")
+    parser.add_argument(
+        "--palette", choices=sorted(PALETTES), help="Override the example's custom colors."
+    )
+    parser.add_argument("--view", choices=["block", "attention", "both"], default="both")
+    args = parser.parse_args()
+    for mode in ["editorial", "sketch"] if args.mode == "both" else [args.mode]:
+        for view in ["block", "attention"] if args.view == "both" else [args.view]:
+            render_transformer(mode, args.palette, view)
 
 
 if __name__ == "__main__":

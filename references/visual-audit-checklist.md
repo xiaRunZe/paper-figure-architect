@@ -1,40 +1,34 @@
-# 15-Point Mandatory Visual Self-Audit Checklist
+# 论文配图验收
 
-Run `scripts/check_figure_health.py` first, then visually inspect **BOTH the full PNG and all 4 zoomed quadrant crops (`zoom_tl/tr/bl/br.png`)** via `read_file` (`MediaResolution="high"`). **Every single item must PASS before presenting the figure to the user.**
+先把图缩放到实际论文宽度，读一次主流程，再放大检查局部。只要有重要信息遮挡、公式错误或错误连接，先改源码，重新渲染后再检查。
 
----
+## 一、读者能否跟上方法
 
-## Category A: Typography & Glyph Integrity
-- [ ] **1. Zero Missing Glyphs / Tofu (`□`):** `check_figure_health.py` reports **0** `UserWarning: Glyph ... missing` lines. Never use raw Unicode subscripts (`s₁`), Greek (`Δ`), or arrows (`→`, `↓`, `⊙`) in fonts lacking them—always wrap math symbols in `$s_1$`, `$\Delta$`, `$\to$`, `$\downarrow$`, `$\odot$` and draw `✓`/`✗` with `draw_check`/`draw_cross`.
-- [ ] **2. Single-Family Font Harmony:** All non-math titles, sub-labels, and math Latin/digits share ONE cohesive family (`Comic Neue` in `sketch` mode; `Roboto` in `editorial` mode). No Serif/Sans clash, no mixed wide+narrow handwritten fonts.
-- [ ] **3. Print-Scale Legibility:** On an `18–19.5 in` wide 2-column canvas (which shrinks to `~6.8 in` in LaTeX), module titles are **`>= 9.8 pt`**, sub-labels are **`>= 7.8 pt`**, and zero letters look cramped or microscopic in zoomed crops.
+- 主图能从真实输入走到输出或目标。遮住局部详图，仍能找到贡献所在的层或步骤。若只剩一个孤立算子，补足上下文。
+- 放大引线能定位回被放大的对象，和数据流、梯度流可区分。每条支路有明确来源与去向。共享、冻结、复制、更新的表示与代码一致。
+- 重复模块、残差、掩码、求和、乘法、归一化顺序均与所画版本一致。训练专用路径和部署阶段不会被误读为同时执行。
+- 使用真实实验数据时核对来源、单位、样本与条件。算例重新计算，图注标明哪些量为示意。没有材料支持的性能和收益不进图。
 
-## Category B: Geometry & Zero-Crossing Audit
-- [ ] **4. Zero Text–Line / Text–Arrow Collisions:** No arrow shaft, arrowhead, dashed bus, or dotted separator line passes over or within 2 px of any letter (check `π(b)` arcs, `V_pos/V_neg` arrows, `Δcos` labels, and `∇Θ` feedback buses!).
-- [ ] **5. Zero Operator / Node Pinching:** Operators (`⊙`, `+`, `×`) between side-by-side boxes have at least `0.28+` open gap and never touch adjacent borders; `+` residual circles never overlap box corners.
-- [ ] **6. Flow-Aligned & Well-Proportioned Shapes:** Every bottleneck/projector trapezoid tapers in the exact direction of dataflow with crisp architectural slope (`taper_ratio=0.34–0.42`; never flat pancake trapezoids or mismatched half-wrappers; prefer `draw_lowrank_hourglass` for symmetric `A → r → B`).
-- [ ] **7. Clean Bus Routing:** Gradient/feedback loops enter trainable modules via open dedicated edges without crossing residual streams, LM-head bars, or input arrows.
+## 二、纸面和局部是否都清楚
 
-## Category C: Aesthetic & Anti-AI Hygiene
-- [ ] **8. Zero AI-Listing / SaaS Smells:** No fake web-app top title banner, no numbered `1./2./3.` dashboard cards, no stacked rounded pill-soup, and **zero wispy gray redundant footnotes** (e.g., `crop · flip · jitter`, `same domain, in-batch`).
-- [ ] **9. Disciplined Palette & High Contrast:** Strictly `<= 2` muted print accent colors + matte neutral grays for all frozen/base components. If diagonal hachure shading is enabled (`sketch` mode), opacity is subtle (`alpha <= 0.065`) so text contrast remains razor-sharp.
-- [ ] **10. Balanced Left–Right Density:** No giant hollow boxes with 2 floating words; `(a)` Method and `(b)` Mechanism/Eval feel equally rich, structured, and intentional.
+- 按最终列宽看，创新路径突出，标题、模块名和必要下标可读。过密先精简冗余说明，过空先扩大核心结构或缩短路由。
+- 检查箭头端点、汇合点、旁路、文字基线、上下标、外边缘、图例和重复标签。颜色之外保留线型、位置或形状的区别。
+- 复核所有看不清的细节。可以用下方命令生成四块有重叠的局部图，也应查看完整排版，防止只在放大状态下读得清。
 
-## Category D: Scientific Fidelity & Camera-Ready Export
-- [ ] **11. 100% Real Data & Authentic Photos:** Every metric, percentage, model layer count, and benchmark image matches verified project logs/JSONs—zero placeholder numbers, zero fabricated curves, zero clipped/header-polluted image crops.
-- [ ] **12. Camera-Ready Vector PDF:** Both 300 DPI PNG and vector PDF (`pdf.fonttype=42`, no Type 3 bitmapped fonts) are saved cleanly and ready for `\includegraphics[width=\textwidth]{...}` without `\resizebox` distortion.
+## 三、可复现检查
 
-## Category E: Information Clarity & Density Polish
-- [ ] **13. Zero Undefined Shorthand:** Every Greek symbol or ratio shown inside the diagram is either standard/obvious or defined inside the figure itself—never force the reviewer to hunt for `ρ_mem = κ/η + 2δ` in the prose just to read the figure!
-- [ ] **14. Anti-Equation-Void & Compact Aspect:** No short formula floats alone inside a wide empty box; pair equations horizontally with runtime/accuracy specs (`draw_equation_spec_card`). Keep 2-column canvas aspect compact (`~2.8–3.3`).
-- [ ] **15. Visually Distinct Data Structures:** Distinct tensors/buffers never use identical recolored grids (e.g., dense embeddings = feature heatmap, indices = integer lookup table, continuous weights = centered zero-baseline signed bars).
+在仓库根目录执行。真实任务换成实际文件和版面要求。8 pt 是本组示例的目标，具体投稿模板优先。
 
----
+```bash
+python examples/frameworks.py --method lora --out-dir scratch/review
+python scripts/check_figure_health.py \
+  --png scratch/review/lora_framework.png \
+  --pdf scratch/review/lora_framework.pdf \
+  --width-in 6.8 --min-font-pt 8 \
+  --zoom-dir scratch/review/zoom
+```
 
-## Fast Fix Recipes for Common Failures
-- **Missing glyph warning (`□`):** Replace Unicode with mathtext (`r"$s_1$"`, `r"$\Delta$"`, `r"$\downarrow$"`) or vector helpers (`draw_check`, `draw_cross`).
-- **Curved arrow bows the wrong way into text:** Both `fp.editorial_arrow` and `fp.sketch_arrow` (via `fp.arrow`) now share ONE convention: **`rad > 0` bows LEFT of `(x1 - x0, y1 - y0)`** (so right-to-left under two boxes with `rad > 0` always bows *downward*). Flip the sign of `rad` if it bows toward text.
-- **Short equation leaves empty side margins:** Wrap equation + 1–2 runtime/accuracy lines inside `fp.draw_equation_spec_card(...)` and adjust `split_ratio` (e.g., `0.47` vs `0.58`) so both columns have balanced breathing room.
-- **Mathtext `ParseFatalException` or loose `×` spacing:** Use `\geq` / `\leq` (never `\ge` / `\le`) and brace binary operators in ranges (`14.2{-}21.7{\times}`).
-- **Box text looks small when zoomed out:** Increase canvas width/height by +5%, expand box height by +10%, bump title to `10.5 pt` and sub-label to `8.6 pt`, and cut redundant words.
-- **Right panel `(b)` feels too simple:** Add explicit orthogonal axes + multi-entity clusters + a compact 3-row real-photo/real-metric table (`Probe | Baseline | Ours`).
+- 不指定 `--width-in` 时使用 PDF 页面宽度。不指定 `--min-font-pt` 时只报告最小可测字号。设了阈值但整页无可测文字，程序会返回失败。
+- 工具检查 PNG 可读性、PDF 字体类型和可提取文字的折算字号。路径文字、图像内文字、复杂变换及混合图层仍要人工确认。无 Type 3 不等于所有字体均已嵌入。
+- 若使用 `--script` 让工具运行绘图脚本，把 `--script-args` 放在最后，后续参数都会传给绘图脚本。
+- 核验源文件能从干净目录重画，交付的 PNG、PDF 和代码属于同一版。报告实际通过的检查和仍无法验证的内容。

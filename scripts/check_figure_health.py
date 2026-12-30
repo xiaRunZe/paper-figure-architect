@@ -12,12 +12,15 @@ Enforces hard quality gates before visual inspection:
 Usage:
   python3 check_figure_health.py --png out.png [--pdf out.pdf] [--script render.py] [--zoom-dir /tmp/zoom]
 """
+
 import argparse
 import os
 import re
 import shutil
 import subprocess
 import sys
+from math import hypot, isfinite
+
 from PIL import Image
 
 
@@ -62,13 +65,12 @@ def check_png(png_path):
         return False, None
     im = Image.open(png_path)
     w, h = im.size
+    im.load()
     aspect = w / max(1, h)
     print(f"      Resolution: {w} x {h} px | Aspect W/H: {aspect:.2f}")
     ok = True
     if w < 1800:
         print(f"WARN: Width {w}px < 1800px (recommend >= 2400px at 300 DPI for 2-column figures).")
-    if aspect < 1.2 or aspect > 4.2:
-        print(f"WARN: Unusual aspect ratio {aspect:.2f} (typical 2-col Fig 1 is 2.2 - 3.3).")
     print("PASS: PNG readable and inspected.")
     return ok, im
 
@@ -76,6 +78,7 @@ def check_png(png_path):
 def _inspect_pdf_fonts_pure_python(pdf_path):
     """Cross-platform pure-Python PDF font inspector (no poppler/pdffonts required)."""
     import zlib
+
     with open(pdf_path, "rb") as f:
         data = f.read()
 
@@ -104,7 +107,52 @@ def _inspect_pdf_fonts_pure_python(pdf_path):
     return has_type3, fonts
 
 
-def check_pdf(pdf_path):
+def check_print_size(pdf_path, width_inches=None, min_font_pt=None):
+    """Estimate the effective type size of live text after inclusion in the paper."""
+    import pypdfium2 as pdfium
+    from pypdfium2 import raw
+
+    ok = True
+    with pdfium.PdfDocument(pdf_path) as pdf:
+        if not len(pdf):
+            print("FAIL: Empty PDF.")
+            return False
+        for index, page in enumerate(pdf, 1):
+            native_width = page.get_width() / 72
+            target = width_inches or native_width
+            scale = target / native_width
+            text = page.get_textpage()
+            matrix = raw.FS_MATRIX()
+            sizes = []
+            for i in range(text.count_chars()):
+                code = raw.FPDFText_GetUnicode(text, i)
+                if not code or chr(code).isspace():
+                    continue
+                if not raw.FPDFText_GetMatrix(text, i, matrix):
+                    continue
+                # The vertical basis vector retains length under rotation.
+                size = raw.FPDFText_GetFontSize(text, i) * hypot(matrix.c, matrix.d) * scale
+                if size > 0:
+                    sizes.append(size)
+            if not sizes:
+                print(
+                    f"WARN: Page {index} has no measurable text. Inspect outlines or images manually."
+                )
+                if min_font_pt is not None:
+                    print("FAIL: Requested font threshold cannot be verified.")
+                    ok = False
+                continue
+            smallest = min(sizes)
+            print(
+                f"      Page {index} at {target:.2f} in: smallest measurable text {smallest:.2f} pt"
+            )
+            if min_font_pt is not None and smallest + 1e-4 < min_font_pt:
+                print(f"FAIL: Printed size below {min_font_pt:g} pt on page {index}.")
+                ok = False
+    return ok
+
+
+def check_pdf(pdf_path, width_inches=None, min_font_pt=None):
     print(f"[3/4] Inspecting PDF: {pdf_path}")
     if not pdf_path:
         print("SKIP: No --pdf provided.")
@@ -116,26 +164,31 @@ def check_pdf(pdf_path):
     print(f"      File size: {size_kb:.1f} KB")
     if shutil.which("pdffonts"):
         p = subprocess.run(["pdffonts", pdf_path], capture_output=True, text=True)
+        if p.returncode:
+            print("FAIL: pdffonts could not inspect the PDF.", p.stderr)
+            return False
         out = p.stdout or ""
         if "Type 3" in out:
             print("FAIL: PDF contains bitmapped Type 3 fonts! Set pdf.fonttype=42.")
             print(out)
             return False
         font_lines = [ln for ln in out.splitlines()[2:] if ln.strip()]
-        print(f"      Embedded fonts ({len(font_lines)}): " +
-              ", ".join(ln.split()[0] for ln in font_lines[:8]))
-        print("PASS: Vector TrueType fonts cleanly embedded (0 Type 3).")
+        print(
+            f"      Font names ({len(font_lines)}): "
+            + ", ".join(ln.split()[0] for ln in font_lines[:8])
+        )
+        print("PASS: pdffonts reported no Type 3 fonts.")
     else:
         has_type3, fonts = _inspect_pdf_fonts_pure_python(pdf_path)
         if has_type3:
             print("FAIL: PDF contains bitmapped Type 3 fonts! Set pdf.fonttype=42.")
             return False
         if fonts:
-            print(f"      Embedded fonts ({len(fonts)}, pure-Python scan): " + ", ".join(fonts[:8]))
+            print(f"      Font names ({len(fonts)}, pure-Python scan): " + ", ".join(fonts[:8]))
             print("PASS: Vector fonts cleanly detected (0 Type 3).")
         else:
             print("INFO: No /BaseFont entries detected (vector outlines or custom streams).")
-    return True
+    return check_print_size(pdf_path, width_inches, min_font_pt)
 
 
 def make_zoom_crops(im, zoom_dir):
@@ -156,19 +209,38 @@ def make_zoom_crops(im, zoom_dir):
         p = os.path.join(zoom_dir, name)
         im.crop(box).save(p)
         paths.append(p)
-        print(f"      Saved {p} ({box[2]-box[0]}x{box[3]-box[1]})")
+        print(f"      Saved {p} ({box[2] - box[0]}x{box[3] - box[1]})")
     return paths
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Validate paper figure health & create 2x2 zoom audit crops.")
-    ap.add_argument("--script", default=None, help="Optional Python render script to execute and audit stderr.")
-    ap.add_argument("--script-args", nargs=argparse.REMAINDER, default=None,
-                    help="Optional extra CLI arguments passed after --script.")
+    ap = argparse.ArgumentParser(
+        description="Validate paper figure health & create 2x2 zoom audit crops."
+    )
+    ap.add_argument(
+        "--script", default=None, help="Optional Python render script to execute and audit stderr."
+    )
+    ap.add_argument(
+        "--script-args",
+        nargs=argparse.REMAINDER,
+        default=None,
+        help="Optional extra CLI arguments passed after --script.",
+    )
     ap.add_argument("--png", required=True, help="Rendered PNG path.")
     ap.add_argument("--pdf", default=None, help="Rendered PDF path.")
     ap.add_argument("--zoom-dir", default=None, help="Directory to save 4 zoomed audit crops.")
+    ap.add_argument(
+        "--width-in",
+        type=float,
+        help="Width in the paper, in inches. Defaults to the PDF page width.",
+    )
+    ap.add_argument(
+        "--min-font-pt", type=float, help="Require the smallest measurable text to reach this size."
+    )
     args = ap.parse_args()
+    for value in (args.width_in, args.min_font_pt):
+        if value is not None and (not args.pdf or not isfinite(value) or value <= 0):
+            ap.error("Print checks require --pdf and positive finite sizes.")
 
     all_ok = True
     if args.script:
@@ -179,14 +251,14 @@ def main():
     if not png_ok:
         all_ok = False
 
-    if not check_pdf(args.pdf):
+    if not check_pdf(args.pdf, args.width_in, args.min_font_pt):
         all_ok = False
 
     if im is not None and args.zoom_dir:
         make_zoom_crops(im, args.zoom_dir)
 
     if all_ok:
-        print("\nOVERALL HEALTH CHECK: PASS (proceed to visual read_file audit!)")
+        print("\nOVERALL HEALTH CHECK: PASS (inspect the final layout visually)")
         sys.exit(0)
     else:
         print("\nOVERALL HEALTH CHECK: FAIL (fix reported issues before visual delivery!)")
